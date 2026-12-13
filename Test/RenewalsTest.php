@@ -406,6 +406,37 @@ final class RenewalsTest extends TallyTestCase
         self::assertTrue($this->row()['review_requested']);
     }
 
+    public function testRewrittenReferenceNeverAllowsASecondTask(): void
+    {
+        $project = $this->project();
+        $id = $this->add();
+        $this->container['hook']->on('model:task:creation:prepare', function (array &$values) {
+            $values['reference'] = 'rewritten-'.bin2hex(random_bytes(4));
+        });
+        self::assertTrue($this->model->change($id,1,'review',[],$project));
+        $task = $this->container['db']->table('tasks')->findOne();
+        self::assertStringStartsWith('rewritten-', $task['reference']);
+        self::assertSame((int)$task['id'], $this->row()['task_id']);
+        self::assertFalse($this->model->change($id,2,'review',[],$project));
+        self::assertSame(1, $this->container['db']->table('tasks')->count());
+    }
+
+    public function testRewrittenReferenceThenThrowKeepsTheCycleReserved(): void
+    {
+        $project = $this->project();
+        $id = $this->add();
+        $this->container['hook']->on('model:task:creation:prepare', function (array &$values) {
+            $values['reference'] = 'rewritten-'.bin2hex(random_bytes(4));
+        });
+        $this->container['hook']->on('model:task:creation:aftersave', function () {
+            throw new \RuntimeException('Interrupted after save');
+        });
+        self::assertFalse($this->model->change($id,1,'review',[],$project));
+        self::assertSame(1, $this->container['db']->table('tally_reviews')->count());
+        self::assertFalse($this->model->change($id,2,'review',[],$project));
+        self::assertSame(1, $this->container['db']->table('tasks')->count());
+    }
+
     public function testListenerCommitsBeforeThrowing(): void
     {
         $project = $this->project();

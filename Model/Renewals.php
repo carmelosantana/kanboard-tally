@@ -259,23 +259,38 @@ final class Renewals extends Base
             // Requested on the review day after noon: due at the end of that day rather than already overdue.
             $due = new DateTimeImmutable($day.' 23:59:59', $zone);
         }
+        $title = t('Review a renewal in Tally');
+        $owner = (int)$cost['user_id'];
+        $before = (int)$this->db->table('tasks')->desc('id')->findOneColumn('id');
+        $created = 0;
+        $failed = false;
         try {
-            $this->taskCreationModel->create([
-                'title'=>t('Review a renewal in Tally'), 'reference'=>$reference,
+            $created = (int)$this->taskCreationModel->create([
+                'title'=>$title, 'reference'=>$reference,
                 'project_id'=>$project, 'column_id'=>$column,
-                'owner_id'=>(int)$cost['user_id'], 'date_due'=>$due->getTimestamp(),
+                'owner_id'=>$owner, 'date_due'=>$due->getTimestamp(),
             ]);
         } catch (\Throwable $e) {
+            $failed = true;
             $this->logger->warning('Tally review interrupted ('.$e::class.')');
         }
         // Count only committed work: discard anything a listener left open.
         $this->db->cancelTransaction();
         $reservation = fn () => $this->db->table('tally_reviews')->eq('cost_id', $cost['id'])
             ->eq('renewal', $cost['renewal'])->eq('reference', $reference);
-        // An automatic action may already have moved the task, so match its random reference in any project.
-        $task = (int)$this->db->table('tasks')->eq('reference', $reference)->asc('id')->findOneColumn('id');
+        // Trust the returned ID first: a listener may have moved the task or rewritten its reference.
+        $task = $created > $before
+            ? (int)$this->db->table('tasks')->eq('id', $created)->eq('owner_id', $owner)->findOneColumn('id') : 0;
         if (!$task) {
-            // Nothing carries this reference, so no task exists for the cycle: release it for another try.
+            $task = (int)$this->db->table('tasks')->eq('reference', $reference)->asc('id')->findOneColumn('id');
+        }
+        if (!$task) {
+            // An interrupted creation may still have saved a task under another reference. Keep the
+            // cycle reserved then, so a retry can never add a second task.
+            if ($failed && $this->db->table('tasks')->gt('id', $before)->eq('owner_id', $owner)->eq('title', $title)->exists()) {
+                return false;
+            }
+            // No task exists for the cycle: release it for another try.
             $reservation()->isNull('task_id')->remove();
             return false;
         }
