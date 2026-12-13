@@ -10,11 +10,19 @@ use PDO;
 final class Renewals extends Base
 {
     public const LIMIT = 500;
+    private const INTENTS = ['keep', 'revert', 'edit', 'cancel', 'restore', 'delete', 'review'];
+    private ?DateTimeImmutable $now = null;
 
     public function owner(): int
     {
         $id = (int)$this->userSession->getId();
         return $id > 0 && $this->userModel->isActive($id) ? $id : 0;
+    }
+
+    /** Pin the current time, for tests only. */
+    public function freeze(?DateTimeImmutable $now): void
+    {
+        $this->now = $now;
     }
 
     private function zone(): DateTimeZone
@@ -24,7 +32,20 @@ final class Renewals extends Base
 
     public function today(?DateTimeImmutable $time = null): string
     {
-        return ($time ?? new DateTimeImmutable())->setTimezone($this->zone())->format('Y-m-d');
+        return ($time ?? $this->now ?? new DateTimeImmutable())->setTimezone($this->zone())->format('Y-m-d');
+    }
+
+    /**
+     * Begin a transaction that may read before it writes. SQLite starts a deferred transaction as a reader, and a
+     * reader that later writes can fail at once with SQLITE_BUSY instead of waiting, so take the write lock first.
+     */
+    public static function begin(PDO $pdo): void
+    {
+        if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+            $pdo->exec('BEGIN IMMEDIATE');
+        } else {
+            $pdo->beginTransaction();
+        }
     }
 
     public function overview(): array
@@ -35,24 +56,33 @@ final class Renewals extends Base
             return $data;
         }
         $projects = $this->projectUserRoleModel->getActiveProjectsByUser($owner);
-        $query = $this->db->getConnection()->prepare('SELECT c.*, r.cost_id, t.project_id, t.id AS task_id
+        $pdo = $this->db->getConnection();
+        $query = $pdo->prepare('SELECT c.*, r.cost_id AS reserved, r.reference AS review_reference,
+            t.project_id AS task_project, t.id AS task
             FROM tally_costs c LEFT JOIN tally_reviews r ON r.cost_id=c.id AND r.renewal=c.renewal
             LEFT JOIN tasks t ON t.id=r.task_id WHERE c.user_id=?
             ORDER BY c.cancelled, c.renewal, c.id LIMIT '.self::LIMIT);
         $query->execute([$owner]);
+        // A request that stopped after creating its task but before linking it left the reference behind.
+        $orphan = $pdo->prepare('SELECT id AS task, project_id AS task_project FROM tasks WHERE reference=? ORDER BY id');
         $annual = [];
         foreach ($query->fetchAll(PDO::FETCH_ASSOC) as $cost) {
             $currency = $cost['currency'];
             if (!$cost['cancelled']) {
                 $annual[$currency] = ($annual[$currency] ?? 0) + (int)$cost['amount_minor'] * Billing::CHARGES[$cost['cycle']];
             }
+            if (isset($cost['reserved']) && !isset($cost['task'])) {
+                $orphan->execute([$cost['review_reference']]);
+                $cost = ($orphan->fetch(PDO::FETCH_ASSOC) ?: []) + $cost;
+                $orphan->closeCursor();
+            }
             $data['renewals'][] = [
                 'id'=>(int)$cost['id'], 'name'=>$cost['name'], 'amount_minor'=>(int)$cost['amount_minor'],
                 'currency'=>$currency, 'cycle'=>$cost['cycle'], 'renewal'=>$cost['renewal'], 'notice'=>(int)$cost['notice'],
                 ...Billing::dates($cost['renewal'], $cost['notice']),
-                'cancelled'=>(bool)$cost['cancelled'], 'review_requested'=>isset($cost['cost_id']),
-                'task_id'=>isset($cost['project_id'], $projects[$cost['project_id']]) ? (int)$cost['task_id'] : null,
-                'revision'=>(int)$cost['revision'],
+                'cancelled'=>(bool)$cost['cancelled'], 'review_requested'=>isset($cost['reserved']),
+                'task_id'=>isset($cost['task_project'], $projects[$cost['task_project']]) ? (int)$cost['task'] : null,
+                'revision'=>(int)$cost['revision'], 'previous_renewal'=>$cost['previous_renewal'],
             ];
         }
         ksort($annual);
@@ -70,10 +100,10 @@ final class Renewals extends Base
             return 0;
         }
         $pdo = $this->db->getConnection();
-        $pdo->beginTransaction();
+        self::begin($pdo);
         try {
-            // Serialize the per-owner capacity check. SQLite serializes writers itself.
-            if (DB_DRIVER !== 'sqlite') {
+            // Serialize the per-owner capacity check. On SQLite the immediate transaction already holds the write lock.
+            if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'sqlite') {
                 $lock = $pdo->prepare('SELECT id FROM users WHERE id=? FOR UPDATE');
                 $lock->execute([$owner]);
                 $lock->closeCursor();
@@ -91,6 +121,33 @@ final class Renewals extends Base
         } finally {
             $this->db->cancelTransaction();
         }
+    }
+
+    /** The owner's own cost row, or null. */
+    public function find(int $id): ?array
+    {
+        $owner = $this->owner();
+        $cost = $owner && $id > 0 ? $this->db->table('tally_costs')->eq('id', $id)->eq('user_id', $owner)->findOne() : null;
+        return $cost ?: null;
+    }
+
+    /** Whether a refused request asked for what the cost already shows, such as a second tap on Keep. */
+    public function settled(int $id, int $revision, string $intent): bool
+    {
+        if (!$this->owner() || $id < 1) {
+            return false;
+        }
+        $cost = $this->find($id);
+        return match ($intent) {
+            'delete'=>$cost === null,
+            'cancel'=>$cost !== null && (int)$cost['cancelled'] === 1,
+            'restore'=>$cost !== null && (int)$cost['cancelled'] === 0,
+            'keep', 'revert', 'edit', 'review'=>$cost !== null && (int)$cost['revision'] === $revision + 1
+                && $cost['last_intent'] === $intent
+                && ($intent !== 'review' || $this->db->table('tally_reviews')->eq('cost_id', $id)
+                    ->eq('renewal', $cost['renewal'])->exists()),
+            default=>false,
+        };
     }
 
     public function projects(): array
@@ -117,83 +174,112 @@ final class Renewals extends Base
     public function change(int $id, int $revision, string $intent, array $data = [], int $project = 0): bool
     {
         $owner = $this->owner();
-        if (!$owner || $id < 1 || $revision < 1) {
+        $fields = $intent === 'edit' ? Billing::parse($data) : [];
+        if (!$owner || $id < 1 || $revision < 1 || !in_array($intent, self::INTENTS, true) || $fields === null) {
             return false;
         }
         $pdo = $this->db->getConnection();
-        $pdo->beginTransaction();
+        self::begin($pdo);
         try {
             $cancelled = in_array($intent, ['delete', 'restore'], true);
-            $claim = $pdo->prepare('UPDATE tally_costs SET revision=revision+1
+            $claim = $pdo->prepare('UPDATE tally_costs SET revision=revision+1, last_intent=?
                 WHERE id=? AND user_id=? AND revision=? AND cancelled=?');
-            $claim->execute([$id, $owner, $revision, (int)$cancelled]);
+            $claim->execute([$intent, $id, $owner, $revision, (int)$cancelled]);
             if ($claim->rowCount() !== 1) {
                 return false;
             }
             $mine = fn () => $this->db->table('tally_costs')->eq('id', $id)->eq('user_id', $owner);
             $cost = $mine()->findOne();
+            // Only the latest Keep can be undone. Any other change ends that chance.
+            $clear = ['previous_renewal'=>null];
+            $review = null;
             switch ($intent) {
                 case 'keep':
                     $next = Billing::advance($cost['renewal'], $cost['cycle'], $cost['anchor_day'], $this->today());
-                    $ok = strlen($next) === 10 && $mine()->update(['renewal'=>$next]);
+                    $ok = strlen($next) === 10 && $mine()->update(['renewal'=>$next, 'previous_renewal'=>$cost['renewal']]);
+                    break;
+                case 'revert':
+                    // Keep never changes the billing day, so the old date restores the cycle exactly.
+                    $ok = $cost['previous_renewal'] !== null
+                        && $mine()->update(['renewal'=>$cost['previous_renewal']] + $clear);
                     break;
                 case 'edit':
-                    $fields = Billing::parse($data);
-                    if (!$fields) {
-                        return false;
-                    }
                     if ($cost['renewal'] === $fields['renewal'] && $cost['cycle'] === $fields['cycle']) {
                         unset($fields['anchor_day']);
                     }
-                    $ok = $mine()->update($fields);
+                    $ok = $mine()->update($fields + $clear);
                     break;
                 case 'cancel':
                 case 'restore':
-                    $ok = $mine()->update(['cancelled'=>(int)($intent === 'cancel')]);
+                    $ok = $mine()->update(['cancelled'=>(int)($intent === 'cancel')] + $clear);
                     break;
                 case 'delete':
                     $ok = $mine()->remove();
                     break;
-                case 'review':
-                    $ok = $this->review($cost, $project);
-                    break;
                 default:
-                    return false;
+                    $review = $this->reserve($cost, $project);
+                    $ok = $review !== null && $mine()->update($clear);
             }
-            if ($ok) {
-                $this->db->closeTransaction();
+            if (!$ok) {
+                return false;
             }
-            return $ok;
+            $this->db->closeTransaction();
         } finally {
             $this->db->cancelTransaction();
         }
+        return $review === null || $this->createReview($cost, $project, ...$review);
     }
 
-    private function review(array $cost, int $project): bool
+    /** Reserve this cost's current cycle under a random reference: [column, reference], or null when not eligible. */
+    private function reserve(array $cost, int $project): ?array
     {
         $day = Billing::dates($cost['renewal'], $cost['notice'])['review_day'];
-        $column = $this->destination($project, $cost['user_id']);
-        $cycle = fn () => $this->db->table('tally_reviews')->eq('cost_id', $cost['id'])->eq('renewal', $cost['renewal']);
-        if (!$column || $day < $this->today() || $cycle()->exists()) {
-            return false;
-        }
-        // A synchronous task listener can commit the outer transaction before create returns.
-        // Reserve this cycle first so even a partial commit prevents a second task.
-        if (!$this->db->table('tally_reviews')->insert(['cost_id'=>$cost['id'], 'renewal'=>$cost['renewal']])) {
-            return false;
+        $column = $this->destination($project, (int)$cost['user_id']);
+        $cycle = $this->db->table('tally_reviews')->eq('cost_id', $cost['id'])->eq('renewal', $cost['renewal']);
+        if (!$column || $day < $this->today() || $cycle->exists()) {
+            return null;
         }
         $reference = 'tally-'.bin2hex(random_bytes(16));
+        $saved = $this->db->table('tally_reviews')->insert([
+            'cost_id'=>$cost['id'], 'renewal'=>$cost['renewal'], 'reference'=>$reference,
+        ]);
+        return $saved ? [$column, $reference] : null;
+    }
+
+    /**
+     * Create the native task after the reservation and revision are committed, so notifications, webhooks and
+     * automatic actions never run while Tally holds a lock. The reservation already blocks a second task.
+     */
+    private function createReview(array $cost, int $project, int $column, string $reference): bool
+    {
+        $day = Billing::dates($cost['renewal'], $cost['notice'])['review_day'];
+        $zone = $this->zone();
+        $due = new DateTimeImmutable($day.' 12:00', $zone);
+        if ($due <= ($this->now ?? new DateTimeImmutable())) {
+            // Requested on the review day after noon: due at the end of that day rather than already overdue.
+            $due = new DateTimeImmutable($day.' 23:59:59', $zone);
+        }
         try {
             $this->taskCreationModel->create([
                 'title'=>t('Review a renewal in Tally'), 'reference'=>$reference,
-                'project_id'=>$project, 'column_id'=>$column, 'owner_id'=>(int)$cost['user_id'],
-                'date_due'=>(new DateTimeImmutable($day.' 12:00', $this->zone()))->getTimestamp(),
+                'project_id'=>$project, 'column_id'=>$column,
+                'owner_id'=>(int)$cost['user_id'], 'date_due'=>$due->getTimestamp(),
             ]);
         } catch (\Throwable $e) {
-            $this->db->cancelTransaction();
             $this->logger->warning('Tally review interrupted ('.$e::class.')');
         }
-        $task = $this->db->table('tasks')->eq('project_id', $project)->eq('reference', $reference)->findOneColumn('id');
-        return $task && $cycle()->update(['task_id'=>$task]) && $cycle()->eq('task_id', $task)->exists();
+        // Count only committed work: discard anything a listener left open.
+        $this->db->cancelTransaction();
+        $reservation = fn () => $this->db->table('tally_reviews')->eq('cost_id', $cost['id'])
+            ->eq('renewal', $cost['renewal'])->eq('reference', $reference);
+        // An automatic action may already have moved the task, so match its random reference in any project.
+        $task = (int)$this->db->table('tasks')->eq('reference', $reference)->asc('id')->findOneColumn('id');
+        if (!$task) {
+            // Nothing carries this reference, so no task exists for the cycle: release it for another try.
+            $reservation()->isNull('task_id')->remove();
+            return false;
+        }
+        return $reservation()->isNull('task_id')->update(['task_id'=>$task])
+            && $reservation()->eq('task_id', $task)->exists();
     }
 }

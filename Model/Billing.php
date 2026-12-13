@@ -22,6 +22,7 @@ final class Billing
             }
         }
         $name = trim($data['name']);
+        $amount = trim($data['amount']);
         $currency = $data['currency'];
         $day = $data['renewal'];
         if ($name === '' || !mb_check_encoding($name, 'UTF-8') || mb_strlen($name) > 80
@@ -29,14 +30,16 @@ final class Billing
             || !preg_match('/^([1-9][0-9]{3})-([0-9]{2})-([0-9]{2})$/D', $day, $date)
             || !checkdate($date[2], $date[3], $date[1])
             || !preg_match('/^[0-9]{1,3}$/D', $data['notice']) || (int)$data['notice'] > 365
-            || !preg_match('/^([0-9]{1,9})(?:\.([0-9]{1,3}))?$/D', $data['amount'], $parts)) {
+            || !preg_match('/^([0-9]{1,9})(?:\.([0-9]{1,3}))?$/D', $amount, $parts)) {
             return null;
         }
         $digits = self::CURRENCIES[$currency];
+        // Digits past the currency's precision are accepted only as zeros, so JPY 900.00 is 900.
         $fraction = $parts[2] ?? '';
-        if (strlen($fraction) > $digits) {
+        if (trim(substr($fraction, $digits), '0') !== '') {
             return null;
         }
+        $fraction = substr($fraction, 0, $digits);
         return [
             'name'=>$name, 'currency'=>$currency, 'cycle'=>$data['cycle'],
             'amount_minor'=>(int)($parts[1].str_pad($fraction, $digits, '0')),

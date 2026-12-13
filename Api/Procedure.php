@@ -16,7 +16,7 @@ final class Procedure
         }
         $data = $model->overview();
         foreach ($data['renewals'] as &$row) {
-            unset($row['revision']);
+            unset($row['revision'], $row['previous_renewal']);
         }
         return $data;
     }

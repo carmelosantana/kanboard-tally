@@ -18,6 +18,8 @@ function version_1(PDO $pdo): void
         cycle VARCHAR(12) NOT NULL,
         renewal CHAR(10) NOT NULL,
         anchor_day INTEGER NOT NULL,
+        previous_renewal CHAR(10),
+        last_intent VARCHAR(12),
         notice INTEGER NOT NULL,
         cancelled INTEGER NOT NULL DEFAULT 0,
         UNIQUE (user_id, request_key),
@@ -26,6 +28,7 @@ function version_1(PDO $pdo): void
     $pdo->exec('CREATE TABLE IF NOT EXISTS tally_reviews (
         cost_id INTEGER NOT NULL,
         renewal CHAR(10) NOT NULL,
+        reference VARCHAR(50) NOT NULL,
         task_id INTEGER,
         PRIMARY KEY (cost_id, renewal),
         FOREIGN KEY (cost_id) REFERENCES tally_costs (id) ON DELETE CASCADE,

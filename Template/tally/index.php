@@ -4,7 +4,8 @@ use Kanboard\Plugin\Tally\Model\Billing;
 $update = $this->url->href('TallyController', 'update', ['plugin'=>'Tally']);
 $cycles = ['weekly'=>t('Weekly'), 'monthly'=>t('Monthly'), 'quarterly'=>t('Quarterly'), 'yearly'=>t('Yearly')];
 $escape = fn ($value) => $this->text->e((string)$value);
-$pretty = fn ($day) => (new DateTimeImmutable($day))->format('M j, Y');
+// Kanboard's date helper applies the instance date format to these calendar dates.
+$pretty = fn ($day) => $this->dt->date($day);
 $soon = (new DateTimeImmutable($today))->modify('+7 days')->format('Y-m-d');
 $earliest = null;
 foreach ($active as $item) {
@@ -17,7 +18,7 @@ $identify = function (array $row) { ?>
     <input type="hidden" name="id" value="<?= (int)$row['id'] ?>">
     <input type="hidden" name="revision" value="<?= (int)$row['revision'] ?>">
 <?php };
-$editor = function (array $row = []) use ($update, $escape, $cycles, $identify, $invalid, $editing) {
+$editor = function (array $row = []) use ($update, $escape, $cycles, $identify, $invalid, $editing, $stale) {
     $bad = $invalid && $editing === ($row['id'] ?? 0);
     $values = $bad ? $invalid + $row : $row;
     $currency = $values['currency'] ?? 'USD';
@@ -30,7 +31,11 @@ $editor = function (array $row = []) use ($update, $escape, $cycles, $identify, 
             <?= $this->form->csrf() ?>
             <input type="hidden" name="request_key" value="<?= $escape($values['request_key'] ?? bin2hex(random_bytes(16))) ?>">
         <?php endif ?>
-        <?php if ($bad): ?>
+        <?php if ($bad && $stale): ?>
+            <p class="tl-wide" role="alert"><?= t('This cost changed while you were editing. Your changes are below. Save again to apply them.') ?></p>
+        <?php elseif ($bad && str_contains((string)($values['amount'] ?? ''), ',')): ?>
+            <p class="tl-wide" role="alert"><?= t('Use a decimal point, not a comma, for example 9.99. Leave out thousands separators.') ?></p>
+        <?php elseif ($bad): ?>
             <p class="tl-wide" role="alert"><?= t('Check the name, date and price. Use a decimal point and the currency’s precision, for example USD 9.99, JPY 900 or KWD 1.250.') ?></p>
         <?php endif ?>
         <label class="tl-wide"><?= t('Cost name') ?>
@@ -123,6 +128,14 @@ $editor = function (array $row = []) use ($update, $escape, $cycles, $identify, 
                             <button name="intent" value="cancel"><?= t('Cancel') ?></button>
                         </form>
                     </div>
+                    <?php if ($undo === $id && $row['previous_renewal']): ?>
+                        <form class="tl-undo" method="post" action="<?= $update ?>">
+                            <?php $identify($row) ?>
+                            <p role="status"><?= t('Kept. Previous renewal') ?>
+                                <time datetime="<?= $escape($row['previous_renewal']) ?>"><?= $pretty($row['previous_renewal']) ?></time></p>
+                            <button name="intent" value="revert"><?= t('Undo') ?></button>
+                        </form>
+                    <?php endif ?>
                     <div class="tl-links">
                         <?php if ($row['task_id']): ?>
                             <a class="tl-task" href="<?= $this->url->href('TaskViewController','show',['task_id'=>$row['task_id']]) ?>"><?= t('Review task #%d', $row['task_id']) ?></a>
@@ -159,7 +172,7 @@ $editor = function (array $row = []) use ($update, $escape, $cycles, $identify, 
                     </div>
                 </article>
             <?php endforeach ?>
-            <p class="tl-muted"><?= t('Keep advances the renewal. Cancel stops tracking here. Cancel with the provider separately.') ?></p>
+            <p class="tl-muted"><?= t('Keep advances the renewal, and Undo right after puts it back. Cancel stops tracking here. Cancel with the provider separately.') ?></p>
         </section>
     <?php endif ?>
     <?php if ($cancelled): ?>

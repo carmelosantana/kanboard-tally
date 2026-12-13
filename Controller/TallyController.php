@@ -9,10 +9,14 @@ final class TallyController extends BaseController
 {
     public function index(): void
     {
-        $this->showList();
+        $this->showList([], 0, false, $this->request->getIntegerParam('undo'));
     }
 
-    private function showList(array $invalid = [], int $editing = 0): void
+    /**
+     * @param array $input  Submitted form values to show again in the add form or the edited row
+     * @param bool  $stale  The edit was refused because the cost changed after the form was opened
+     */
+    private function showList(array $input = [], int $editing = 0, bool $stale = false, int $undo = 0): void
     {
         $model = $this->tallyRenewals;
         if (!$model->owner()) {
@@ -23,13 +27,14 @@ final class TallyController extends BaseController
             'title'=>t('Tally'), 'today'=>$data['today'], 'totals'=>$data['totals'],
             'active'=>array_filter($data['renewals'], fn ($row) => !$row['cancelled']),
             'cancelled'=>array_filter($data['renewals'], fn ($row) => $row['cancelled']),
-            'projects'=>$model->projects(), 'invalid'=>$invalid, 'editing'=>$editing,
+            'projects'=>$model->projects(), 'invalid'=>$input, 'editing'=>$editing, 'stale'=>$stale, 'undo'=>$undo,
         ]));
     }
 
     public function update(): void
     {
-        if (!$this->request->isPost() || !$this->tallyRenewals->owner()) {
+        $model = $this->tallyRenewals;
+        if (!$this->request->isPost() || !$model->owner()) {
             throw new AccessForbiddenException();
         }
         $this->checkCSRFForm();
@@ -48,26 +53,34 @@ final class TallyController extends BaseController
             }
             if (!Billing::parse($data)) {
                 // Retain the submitted revision so a correction cannot overwrite a newer edit.
-                $data['revision'] = $revision;
-                $data['request_key'] = $field('request_key');
-                $this->showList($data, $intent === 'create' ? 0 : $id);
+                $this->showList($data + ['revision'=>$revision, 'request_key'=>$field('request_key')],
+                    $intent === 'create' ? 0 : $id);
                 return;
             }
         }
         if ($intent === 'create') {
-            $id = $this->tallyRenewals->add($data, $field('request_key'));
+            $id = $model->add($data, $field('request_key'));
             $ok = $id > 0;
         } else {
-            $ok = $this->tallyRenewals->change($id, $revision, $intent, $data, $integer('destination'));
+            $ok = $model->change($id, $revision, $intent, $data, $integer('destination'));
         }
-        if (!$ok) {
+        if (!$ok && $intent !== 'create' && $model->settled($id, $revision, $intent)) {
+            // A second tap, or a resubmitted form, asked for what is already saved.
+            $this->flash->success(t('Already saved. Nothing else changed.'));
+            $ok = true;
+        } elseif (!$ok && $intent === 'edit' && ($cost = $model->find($id)) && !$cost['cancelled']) {
+            // Someone changed the cost after this form opened. Keep what was typed, against the current revision.
+            $this->showList($data + ['revision'=>(int)$cost['revision']], $id, true);
+            return;
+        } elseif (!$ok) {
             $this->flash->failure(match ($intent) {
                 'create'=>t('Unable to add this cost. Check the 500 cost limit and try again.'),
                 'review'=>t('Check the project, review date and existing tasks before trying again.'),
                 default=>t('This cost changed or is unavailable. Check the refreshed list.'),
             });
         }
+        $params = ['plugin'=>'Tally'] + ($ok && $intent === 'keep' ? ['undo'=>$id] : []);
         $anchor = $ok && $intent !== 'delete' ? 'tally-'.$id : '';
-        $this->response->redirect($this->helper->url->to('TallyController', 'index', ['plugin'=>'Tally'], $anchor));
+        $this->response->redirect($this->helper->url->to('TallyController', 'index', $params, $anchor));
     }
 }

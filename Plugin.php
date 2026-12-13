@@ -29,6 +29,7 @@ final class Plugin extends Base
     {
         if (strcasecmp((string)$this->router->getPlugin(), 'Tally') === 0) {
             $this->hook->on('template:layout:css', ['template'=>'plugins/Tally/Assets/css/tally.css']);
+            $this->hook->on('template:layout:js', ['template'=>'plugins/Tally/Assets/js/tally.js']);
         }
     }
 

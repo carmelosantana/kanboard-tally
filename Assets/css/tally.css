@@ -83,6 +83,9 @@
 }
 .tally button.tl-primary { background: var(--primary, #16624f); color: var(--primary-foreground, white); border-color: transparent; }
 .tally button:hover { filter: brightness(.92); }
+.tally button:disabled { cursor: progress; opacity: .7; }
+.tally .tl-undo { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+.tally .tl-undo p { margin: 0; }
 .tally .tl-editor { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; align-items: end; }
 .tally .tl-editor, .tally .tl-review form, .tally .tl-cancelled details form { margin-bottom: 14px; }
 .tally .tl-wide { grid-column: 1/-1; }
