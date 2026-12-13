@@ -20,7 +20,7 @@ use PDOException;
 
 final class RenewalsTest extends TallyTestCase
 {
-    private function at(string $time, string $zone = 'America/New_York'): void
+    private function clockAt(string $time, string $zone = 'America/New_York'): void
     {
         $this->model->freeze(new DateTimeImmutable($time, new DateTimeZone($zone)));
     }
@@ -138,7 +138,7 @@ final class RenewalsTest extends TallyTestCase
 
     public function testKeepSkipsSeveralElapsedCycles(): void
     {
-        $this->at('2032-06-15 12:00');
+        $this->clockAt('2032-06-15 12:00');
         $monthly = $this->add(['renewal'=>'2032-01-31']);
         $quarterly = $this->add(['cycle'=>'quarterly', 'renewal'=>'2031-11-30']);
         $weekly = $this->add(['cycle'=>'weekly', 'renewal'=>'2032-05-01']);
@@ -153,7 +153,7 @@ final class RenewalsTest extends TallyTestCase
 
     public function testNoticeLongerThanAWeeklyCycle(): void
     {
-        $this->at('2032-01-20 09:00');
+        $this->clockAt('2032-01-20 09:00');
         $project = $this->project();
         $id = $this->add(['cycle'=>'weekly', 'renewal'=>'2032-01-27', 'notice'=>'10']);
         self::assertSame(['2032-01-17','2032-01-16'], [$this->row()['deadline'], $this->row()['review_day']]);
@@ -169,18 +169,18 @@ final class RenewalsTest extends TallyTestCase
     {
         $project = $this->project();
         [$morning, $noon, $late] = [$this->add(), $this->add(['name'=>'Noon']), $this->add(['name'=>'Late'])];
-        $this->at('2032-01-23 11:59:59');
+        $this->clockAt('2032-01-23 11:59:59');
         self::assertSame('2032-01-23', $this->row()['review_day']);
         self::assertTrue($this->model->change($morning,1,'review',[],$project));
         self::assertSame(strtotime('2032-01-23 12:00:00 America/New_York'), $this->dueOf($morning));
-        $this->at('2032-01-23 12:00:00');
+        $this->clockAt('2032-01-23 12:00:00');
         self::assertTrue($this->model->change($noon,1,'review',[],$project));
         $end = strtotime('2032-01-23 23:59:59 America/New_York');
         self::assertSame($end, $this->dueOf($noon));
-        $this->at('2032-01-23 23:59:58');
+        $this->clockAt('2032-01-23 23:59:58');
         self::assertTrue($this->model->change($late,1,'review',[],$project));
         self::assertSame($end, $this->dueOf($late));
-        $this->at('2032-01-24 00:00:00');
+        $this->clockAt('2032-01-24 00:00:00');
         self::assertFalse($this->model->change($this->add(['name'=>'Next day']),1,'review',[],$project));
     }
 
