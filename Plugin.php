@@ -13,6 +13,23 @@ final class Plugin extends Base
         if (isset($this->container['api'])) {
             $this->api->getProcedureHandler()->withObject(new Procedure($this->container));
         }
+        if (!isset($this->container['hook'])) {
+            return;
+        }
+        $this->hook->on('kit:apps', fn () => [[
+            'id'=>'tally.renewals', 'label'=>t('Tally'), 'icon'=>'repeat',
+            'keywords'=>['renewals', 'subscriptions', 'bills', 'expenses'],
+            'route'=>['TallyController', 'index', 'plugin'=>'Tally'],
+            'can'=>fn (array $user): bool => $this->helper->user->hasAccess('TallyController','index'),
+        ]]);
+        $this->hook->on('template:header:dropdown', ['template'=>'Tally:tally/link']);
+    }
+
+    public function onStartup()
+    {
+        if (strcasecmp((string)$this->router->getPlugin(), 'Tally') === 0) {
+            $this->hook->on('template:layout:css', ['template'=>'plugins/Tally/Assets/css/tally.css']);
+        }
     }
 
     public function getPluginName() { return 'Tally'; }

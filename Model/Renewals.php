@@ -142,7 +142,7 @@ final class Renewals extends Base
                     if (!$fields) {
                         return false;
                     }
-                    if ($cost['renewal'] === $fields['renewal']) {
+                    if ($cost['renewal'] === $fields['renewal'] && $cost['cycle'] === $fields['cycle']) {
                         unset($fields['anchor_day']);
                     }
                     $ok = $mine()->update($fields);

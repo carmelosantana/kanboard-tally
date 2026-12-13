@@ -4,7 +4,10 @@ namespace Kanboard\Plugin\Tally\Test;
 use DateTimeImmutable;
 use JsonRPC\Exception\AccessDeniedException;
 use JsonRPC\Server;
+use Kanboard\Core\Controller\AccessForbiddenException;
+use Kanboard\Core\Http\Request;
 use Kanboard\Core\Plugin\SchemaHandler;
+use Kanboard\Plugin\Tally\Controller\TallyController;
 use Kanboard\Core\Security\Role;
 use Kanboard\Plugin\Tally\Api\Procedure;
 use Kanboard\Plugin\Tally\Model\Billing;
@@ -244,5 +247,33 @@ final class RenewalsTest extends Base
         self::assertSame(1009 * Renewals::LIMIT, $this->model->overview()['totals']['USD']['monthly']);
         $this->login('next');
         self::assertGreaterThan(0, $this->add());
+    }
+
+    public function testControllerRequiresPostAndFormToken(): void
+    {
+        $id = $this->add();
+        $controller = new TallyController($this->container);
+        foreach (['GET','POST'] as $method) {
+            $this->container['request'] = new Request($this->container, ['REQUEST_METHOD'=>$method], [], [
+                'id'=>(string)$id, 'intent'=>'cancel', 'revision'=>'1',
+                'csrf_token'=>$method === 'GET' ? $this->container['token']->getCSRFToken() : '',
+            ]);
+            try {
+                $controller->update();
+                self::fail('Expected a forbidden response');
+            } catch (AccessForbiddenException) {
+                self::assertFalse($this->row()['cancelled']);
+            }
+        }
+    }
+
+    public function testNewCycleResetsBillingDayAfterWeeklyAdvance(): void
+    {
+        $id = $this->add(['cycle'=>'weekly']);
+        self::assertTrue($this->model->change($id,1,'keep'));
+        self::assertSame('2032-02-07',$this->row()['renewal']);
+        self::assertTrue($this->model->change($id,2,'edit',['renewal'=>'2032-02-07'] + self::COST));
+        self::assertTrue($this->model->change($id,3,'keep'));
+        self::assertSame('2032-03-07',$this->row()['renewal']);
     }
 }

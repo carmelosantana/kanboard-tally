@@ -1,0 +1,105 @@
+.tally {
+    --tl-rule: var(--border, var(--table-border-color, #d0d7de));
+    --tl-bg: var(--card, var(--body-background-color, #fff));
+    --tl-ink: var(--card-foreground, var(--color-primary, #25313b));
+    --tl-soft: var(--muted, var(--table-header-background-color, #eef3f6));
+    --tl-radius: var(--radius, 10px);
+    max-width: 800px;
+    margin: 1.25rem auto 5rem;
+    padding: 0 10px;
+    color: var(--tl-ink);
+    font-size: 1rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+.tally :is(h1,h2,h3,p,form) { margin: 0; padding: 0; color: inherit; }
+.tally h1 { font-size: 1.65rem; font-weight: 700; }
+.tally h2 { font-size: 1.15rem; font-weight: 650; }
+.tally h3 { font-size: 1.05rem; font-weight: 650; margin-bottom: 2px; }
+.tally p { margin-block: 6px 10px; font-size: .93rem; }
+.tally .tl-muted { color: var(--muted-foreground, var(--color-primary, #576571)); font-size: .91rem; }
+.tally .tl-between, .tally .tl-actions, .tally .tl-links { display: flex; align-items: center; gap: 10px; }
+.tally .tl-between { justify-content: space-between; }
+.tally .tl-between > * { min-width: 0; }
+.tally summary, .tally .tl-task {
+    cursor: pointer;
+    width: fit-content;
+    min-height: 44px;
+    line-height: 44px;
+    font-weight: 550;
+    color: var(--foreground, var(--link-color-primary, #195e78));
+}
+.tally summary::marker { font-size: .75em; }
+.tally summary:hover, .tally .tl-task:hover { text-decoration: underline; }
+.tally article, .tally .tl-add[open] {
+    margin: 10px 0;
+    border-radius: var(--tl-radius);
+    border: 1px solid var(--tl-rule);
+    background: var(--tl-bg);
+    padding: 16px 18px 4px;
+    scroll-margin-top: 5rem;
+}
+.tally .tl-add[open] { padding-top: 2px; }
+.tally .tl-main { display: grid; grid-template-columns: minmax(0,1fr) minmax(205px,1fr) auto; gap: 14px; align-items: center; }
+.tally .tl-dates { font-size: .93rem; }
+.tally .tl-renewal { font-weight: 600; }
+.tally .tl-soon { font-weight: 600; color: var(--foreground, var(--color-primary, #854000)); }
+.tally .tl-soon::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-right: 3px;
+    background: var(--warning, #d8840a);
+}
+.tally .tl-links { justify-content: space-between; gap: 8px; font-size: .9rem; margin-top: 8px; border-top: 1px solid var(--tl-rule); }
+.tally .tl-links:has([open]) { display: block; }
+.tally .tl-totals { width: 100%; margin: 4px 0 24px; border: 0; border-radius: var(--tl-radius); overflow: hidden; border-collapse: separate; border-spacing: 0; }
+.tally .tl-totals :is(th,td) {
+    border: none;
+    background: var(--tl-soft);
+    color: var(--tl-ink);
+    text-align: right;
+    padding: 5px 18px;
+    font-size: 1rem;
+    font-weight: 600;
+}
+.tally .tl-totals th:first-child { text-align: left; }
+.tally .tl-totals thead th { padding-top: 12px; font-size: .85rem; font-weight: 500; color: var(--muted-foreground,var(--color-primary,#475566)); }
+.tally .tl-totals tbody tr:last-child > * { padding-bottom: 12px; }
+.tally button {
+    background: var(--tl-bg);
+    color: var(--tl-ink);
+    border: 1px solid var(--tl-rule);
+    border-radius: var(--tl-radius);
+    cursor: pointer;
+    min-height: 44px;
+    padding: 0 16px;
+    font-weight: 600;
+    white-space: nowrap;
+    font-size: .94rem;
+}
+.tally button.tl-primary { background: var(--primary, #16624f); color: var(--primary-foreground, white); border-color: transparent; }
+.tally button:hover { filter: brightness(.92); }
+.tally .tl-editor { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; align-items: end; }
+.tally .tl-editor, .tally .tl-review form, .tally .tl-cancelled details form { margin-bottom: 14px; }
+.tally .tl-wide { grid-column: 1/-1; }
+.tally .tl-date { grid-column: span 2; }
+.tally .tl-review form { align-items: end; }
+.tally .tl-review label { flex: 1; }
+.tally label { display: block; margin: 0; font-size: .9rem; min-width: 0; }
+.tally :is(input,select) { display: block; box-sizing: border-box; width: 100%; min-height: 44px; margin: 4px 0 0; font-size: 16px; }
+.tally .tl-cancelled { margin-top: 24px; }
+@media (max-width: 700px) {
+    .tally { margin-top: 6px; padding: 0 3px; }
+    .tally article, .tally .tl-add[open] { padding-inline: 12px; }
+    .tally .tl-main { grid-template-columns: 1fr; gap: 10px; }
+    .tally .tl-main button { flex: 1; }
+    .tally .tl-editor { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .tally .tl-editor button { grid-column: 1/-1; }
+    .tally .tl-totals :is(th,td) { padding-inline: 8px; font-size: .93rem; }
+    .tally .tl-totals { margin-bottom: 16px; table-layout: fixed; }
+    .tally .tl-totals th:first-child { width: 26%; }
+}
