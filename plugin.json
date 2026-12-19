@@ -1,7 +1,7 @@
 {
     "name": "Tally",
     "description": "Review private recurring costs and decide before the next charge.",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "author": "Carmelo Santana",
     "license": "MIT",
     "homepage": "https://github.com/carmelosantana/kanboard-tally",
@@ -10,6 +10,7 @@
     "requires": [],
     "recommends": [
         {"plugin":"Harbor","min_version":"2.8.0","reason":"App launcher and theme"},
-        {"plugin":"Switchboard","min_version":"1.4.0","reason":"Find Tally in the command palette"}
+        {"plugin":"Switchboard","min_version":"1.4.0","reason":"Find Tally in the command palette"},
+        {"plugin":"McpServer","min_version":"0.7.0","reason":"Lets agents read and update your recurring costs"}
     ]
 }

@@ -3,6 +3,7 @@ namespace Kanboard\Plugin\Tally;
 
 use Kanboard\Core\Plugin\Base;
 use Kanboard\Plugin\Tally\Api\Procedure;
+use Kanboard\Plugin\Tally\Model\McpTools;
 use Kanboard\Plugin\Tally\Model\Renewals;
 
 final class Plugin extends Base
@@ -31,6 +32,12 @@ final class Plugin extends Base
             $this->hook->on('template:layout:css', ['template'=>'plugins/Tally/Assets/css/tally.css']);
             $this->hook->on('template:layout:js', ['template'=>'plugins/Tally/Assets/js/tally.js']);
         }
+    }
+
+    /** Local handlers behind mcp-tools.json, called by McpServer when it is installed. */
+    public function getMcpHandlers(): array
+    {
+        return (new McpTools($this->container))->handlers();
     }
 
     public function getPluginName() { return 'Tally'; }

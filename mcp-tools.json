@@ -1,0 +1,51 @@
+{
+    "plugin": "Tally",
+    "version": "0.2.0",
+    "tools": [
+        {
+            "name": "tally_read",
+            "title": "Tally recurring costs",
+            "description": "List your own subscriptions and other recurring costs in Tally, each with its price, next renewal and the last day to cancel it, plus monthly and yearly totals per currency. Use it to see what renews soon or what subscriptions cost. Totals cover every active cost, not only the page. Costs are private to the signed-in account, so an agent account sees only its own.",
+            "profiles": ["full"],
+            "readTokens": true,
+            "annotations": {"readOnlyHint": true},
+            "argumentSchemas": {
+                "status": {"type": "string", "enum": ["active", "cancelled", "all"], "description": "Default active."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "Default 25."},
+                "offset": {"type": "integer", "minimum": 0, "maximum": 1000000, "description": "The next_offset of the previous page."}
+            },
+            "actions": [
+                {"name": "list", "handler": "listCosts", "params": {"required": [], "optional": ["status", "limit", "offset"]}, "errors": []}
+            ]
+        },
+        {
+            "name": "tally_write",
+            "title": "Tally cost decisions",
+            "description": "Add or update your own recurring costs in Tally, keep one for its next renewal, undo that (undo_keep), cancel or restore one, or create a Kanboard task to review it (create_review). Cancel only stops tracking here and never contacts the provider, so a person must end the subscription itself. A review task needs a project where you may add tasks, and leaves out the cost's name and price. Only the owner can change a cost. Deleting one is done in Tally.",
+            "profiles": ["full"],
+            "annotations": {"readOnlyHint": false},
+            "argumentSchemas": {
+                "cost_id": {"type": "integer", "minimum": 1, "maximum": 2147483647, "description": "The id from tally_read."},
+                "revision": {"type": "integer", "minimum": 1, "maximum": 2147483647, "description": "The cost's revision from your last read or write."},
+                "name": {"type": "string", "maxLength": 80},
+                "amount": {"type": "string", "maxLength": 13, "description": "Price per cycle with a decimal point, such as 12.99."},
+                "currency": {"type": "string", "maxLength": 3, "description": "ISO code such as USD."},
+                "cycle": {"type": "string", "enum": ["weekly", "monthly", "quarterly", "yearly"]},
+                "renewal": {"type": "string", "maxLength": 10, "description": "Next renewal, YYYY-MM-DD."},
+                "notice": {"type": "integer", "minimum": 0, "maximum": 365, "description": "Days of notice the provider needs. Default 0."},
+                "project_id": {"type": "integer", "minimum": 1, "maximum": 2147483647, "description": "The project that gets the review task."},
+                "request_key": {"type": "string", "maxLength": 64, "description": "Any text unique to this add. Repeating it returns the same cost."}
+            },
+            "actions": [
+                {"name": "add", "handler": "addCost", "params": {"required": ["name", "amount", "currency", "cycle", "renewal"], "optional": ["notice", "request_key"]}, "errors": []},
+                {"name": "update", "handler": "updateCost", "params": {"required": ["cost_id", "revision"], "optional": ["name", "amount", "currency", "cycle", "renewal", "notice"]}, "errors": []},
+                {"name": "keep", "handler": "keepCost", "params": {"required": ["cost_id", "revision"], "optional": []}, "errors": []},
+                {"name": "undo_keep", "handler": "undoKeep", "params": {"required": ["cost_id", "revision"], "optional": []}, "errors": []},
+                {"name": "cancel", "handler": "cancelCost", "params": {"required": ["cost_id", "revision"], "optional": []}, "errors": []},
+                {"name": "restore", "handler": "restoreCost", "params": {"required": ["cost_id", "revision"], "optional": []}, "errors": []},
+                {"name": "create_review", "handler": "createReview", "params": {"required": ["cost_id", "revision", "project_id"], "optional": []}, "errors": []}
+            ]
+        }
+    ],
+    "errors": {}
+}
