@@ -134,6 +134,48 @@ final class McpToolsTest extends McpTestCase
         self::assertSame($before, $this->rows(...self::TABLES));
     }
 
+    /** Catches: a repeated edit refused because it was sent as "11" and reads back as "11.00". */
+    public function testARepeatedEditMayWriteTheAmountItsOwnWay(): void
+    {
+        $edit = ['cost_id' => $this->id, 'revision' => 1, 'amount' => '11'];
+        self::assertSame($this->call('updateCost', $edit), $this->call('updateCost', $edit));
+        self::assertInvalid(fn () => $this->call('updateCost', ['amount' => '11.01'] + $edit), 'changed since');
+    }
+
+    /** Catches: a wrong reason when another write lands between the tool's read and its own write. */
+    public function testALosingWriteSaysTheCostChanged(): void
+    {
+        $project = ['project_id' => $this->project(Role::PROJECT_MEMBER)];
+        $this->during(fn ($real) => $real->change($this->id, 1, 'keep'));
+        self::assertInvalid(fn () => $this->write('createReview', $project), 'changed since');
+        self::assertSame(0, $this->container['db']->table('tasks')->count());
+
+        $this->write('cancelCost');
+        $this->during(fn ($real) => $real->change($this->id, 3, 'restore'));
+        self::assertFalse($this->write('restoreCost')['cancelled'], 'Someone else restored it, which is what was asked');
+    }
+
+    /** Runs $other right before the next write reaches the model. */
+    private function during(callable $other): void
+    {
+        $real = $this->container['tallyRenewals'];
+        unset($this->container['tallyRenewals']);
+        $this->container['tallyRenewals'] = new class($real, $other) {
+            public function __construct(private object $real, private $other)
+            {
+            }
+
+            public function __call(string $name, array $args): mixed
+            {
+                if ($name === 'change' && $this->other !== null) {
+                    ($this->other)($this->real);
+                    $this->other = null;
+                }
+                return $this->real->$name(...$args);
+            }
+        };
+    }
+
     /** Catches: a second task for one renewal, and a title that tells the project about the cost. */
     public function testReviewAddsOneTaskWithoutTheCost(): void
     {

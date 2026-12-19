@@ -47,7 +47,7 @@ final class McpTools extends McpBase
         $cost = $this->cost($args['cost_id']);
         $data = $this->data($args + $cost);
         // settled() only knows that the last write was an edit, not that it was this one.
-        if ($this->tallyRenewals->settled($cost['id'], $args['revision'], 'edit') && $data === $this->data($cost)) {
+        if ($this->tallyRenewals->settled($cost['id'], $args['revision'], 'edit') && Billing::parse($data) === Billing::parse($this->data($cost))) {
             return ['item' => $cost];
         }
         $this->unchanged($cost, $args);
@@ -85,8 +85,17 @@ final class McpTools extends McpBase
     private function change(array $cost, string $intent, array $data = [], int $project = 0): array
     {
         if (!$this->tallyRenewals->change($cost['id'], $cost['revision'], $intent, $data, $project)) {
+            // Another write may have come first. If it did the same thing, that is the answer. A review that Kanboard
+            // did not confirm also counts as settled, and an edit may have been a different one.
+            $settled = $this->tallyRenewals->settled($cost['id'], $cost['revision'], $intent);
+            if ($settled && !in_array($intent, ['edit', 'review'], true)) {
+                return ['item' => $this->cost($cost['id'])];
+            }
+            if (!$settled || $intent === 'edit') {
+                $this->unchanged($this->cost($cost['id']), $cost);
+            }
             $this->refuse(match (true) {
-                $cost['cancelled'] => 'The cost is cancelled. Restore it first.',
+                $cost['cancelled'] && $intent !== 'restore' => 'The cost is cancelled. Restore it first.',
                 $intent === 'revert' && !$cost['can_undo_keep'] => 'Only the latest keep can be undone, before any other change.',
                 $intent === 'review' && $cost['review_requested'] => 'A review was already requested for this renewal.',
                 $intent === 'review' && $cost['review_day'] < $this->tallyRenewals->today() => 'The review day has passed. Keep or cancel the cost instead.',
