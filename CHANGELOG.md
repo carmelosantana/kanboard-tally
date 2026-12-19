@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0 — 2026-12-19
+
+- Agents can list, add, update, keep, cancel and restore your own costs and create a review task over MCP with `tally_read` and `tally_write`. Needs McpServer 0.7.0.
+
 ## 0.1.0 — 2026-12-13
 
 - Track private recurring costs, see cancellation deadlines and estimate monthly and yearly costs by currency.

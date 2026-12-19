@@ -36,7 +36,7 @@ final class RenewalsTest extends TallyTestCase
     {
         $json = json_decode(file_get_contents(__DIR__.'/../plugin.json'), true);
         self::assertSame($json['version'], (new Plugin($this->container))->getPluginVersion());
-        self::assertSame(['Harbor','Switchboard'], array_column($json['recommends'],'plugin'));
+        self::assertSame(['Harbor','Switchboard','McpServer'], array_column($json['recommends'],'plugin'));
         foreach (['-5', '1e4', '0.001', '3.', '1234567890', '1,000', '9,99', '1.000,50', '9 .99', [], '', ' '] as $input) {
             self::assertSame(0, $this->add(['amount'=>$input]));
         }

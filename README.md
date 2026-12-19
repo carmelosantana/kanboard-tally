@@ -37,7 +37,23 @@ Estimates include active entries only. Weekly, monthly, quarterly and yearly pri
 | --- | --- | --- | --- |
 | `getMyRenewals` | None | Local `today`, `totals` by currency with `monthly` and `yearly` in minor units, and `renewals` including cancelled costs | Other accounts, inaccessible task IDs, revision and request keys, credentials |
 
-Each row has `id`, `name`, `amount_minor`, `currency`, `cycle`, `renewal`, `notice` in days, `deadline`, `review_day`, `cancelled`, `review_requested` and nullable `task_id`. Calendar dates use YYYY-MM-DD. Use a personal token. An agent user sees only its own records. Tally rejects the application token and exposes no API writes.
+Each row has `id`, `name`, `amount_minor`, `currency`, `cycle`, `renewal`, `notice` in days, `deadline`, `review_day`, `cancelled`, `review_requested` and nullable `task_id`. Calendar dates use YYYY-MM-DD. Use a personal token. An agent user sees only its own records. Tally rejects the application token and has no JSON-RPC writes. Use the MCP tools for those.
+
+## MCP tools
+
+With the [McpServer](https://github.com/carmelosantana/kanboard-mcp-server) plugin 0.7.0 or later, agents can use your costs. Without it nothing changes.
+
+| Tool | Actions | Who |
+| --- | --- | --- |
+| `tally_read` | `list` | The signed-in account, for its own costs. Read-only tokens may call it. |
+| `tally_write` | `add`, `update`, `keep`, `undo_keep`, `cancel`, `restore` | The signed-in account, for its own costs |
+| `tally_write` | `create_review` | The same, with the right to add tasks in the chosen project |
+
+- `cancel` only stops tracking the cost in Tally. It never contacts the provider.
+- Amounts and totals are decimal text such as `12.99`. Totals cover every active cost, not only the page.
+- An agent account has its own costs and never sees yours. To use your costs with an agent, create a token on your own account.
+- The review task never carries the cost's name or price.
+- Deleting a cost stays in Tally.
 
 ## Storage
 
